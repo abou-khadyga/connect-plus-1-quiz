@@ -451,10 +451,10 @@ function bindGaps(box, it, saved, show){
       if(inp.value.length >= need(inp) && ins[k+1]) ins[k+1].focus();
       if(full()) show(joined());
     });
-    inp.addEventListener("blur", ()=>{ if(joined()) show(joined()); });
+    inp.addEventListener("blur", ()=>{ setTimeout(()=>{ if(ins.indexOf(document.activeElement)>-1) return; if(full()) show(joined()); }, 0); });
     enterGuard(inp);
   });
-  if(typed) show(joined());
+  if(typed && full()) show(joined());
 }
 function letterBoxes(text){
   return `<span style="letter-spacing:6px">${esc(text)}</span>`;
