@@ -216,7 +216,8 @@ function correctLabel(ex, it){
   const d = itemData(ex, it);
   if(it.sec==="listen" || it.sec==="letters"){
     const ans = String(b64d(d.a)||"");
-    return String(d.q).replace(/_+/, ans);
+    let at = 0;
+    return String(d.q).replace(/_+/g, g=>{ const part = ans.slice(at, at+g.length); at += g.length; return part; });
   }
   if(it.sec==="match"){ return "الصورة رقم " + (Number(b64d(d.a)[it.i])+1); }
   if(it.sec==="circle" || it.sec==="choose"){
@@ -419,10 +420,41 @@ function quizScreen(){
 }
 
 function gapHTML(pattern){
-  const m = String(pattern).match(/_+/);
-  if(!m) return `<span>${esc(pattern)}</span>`;
-  const pre = pattern.slice(0, m.index), gap = m[0], post = pattern.slice(m.index+m[0].length);
-  return `${esc(pre)}<input class="gapin" data-n="${gap.length}" maxlength="${gap.length}" size="${gap.length}" style="--n:${gap.length}" inputmode="text" autocapitalize="off" autocorrect="off" spellcheck="false">${esc(post)}`;
+  const src = String(pattern);
+  const runs = src.match(/_+/g) || [];
+  if(!runs.length) return `<span>${esc(src)}</span>`;
+  let out = "", at = 0, k = 0;
+  src.replace(/_+/g, (gap, idx)=>{
+    out += esc(src.slice(at, idx));
+    out += `<input class="gapin" data-gap="${k}" data-n="${gap.length}" maxlength="${gap.length}" size="${gap.length}" style="--n:${gap.length}" inputmode="text" autocapitalize="off" autocorrect="off" spellcheck="false">`;
+    at = idx + gap.length; k++;
+    return gap;
+  });
+  out += esc(src.slice(at));
+  return out;
+}
+
+/* حقول الفراغات: كل فراغ ليه خانة، والإجابة بتتجمع من الخانات بالترتيب */
+function gapLetters(v){ return String(v==null?"":v).replace(/[^a-zA-Z]/g,""); }
+function bindGaps(box, it, saved, show){
+  const ins = [...box.querySelectorAll(".gapin")];
+  const need = inp => (Number(inp.dataset.n)||1);
+  let at = 0;
+  const typed = gapLetters(saved);
+  ins.forEach(inp=>{ const n = need(inp); inp.value = typed.slice(at, at+n); at += n; });
+  const joined = ()=> ins.map(i=>gapLetters(i.value)).join("");
+  const full = ()=> ins.every(i=> gapLetters(i.value).length >= need(i));
+  const enterGuard = inp => inp.addEventListener("keydown", e=>{ if(e.key==="Enter"){ e.preventDefault(); } });
+  ins.forEach((inp,k)=>{
+    inp.addEventListener("input", ()=>{
+      S.ans[it.key] = joined();
+      if(inp.value.length >= need(inp) && ins[k+1]) ins[k+1].focus();
+      if(full()) show(joined());
+    });
+    inp.addEventListener("blur", ()=>{ if(joined()) show(joined()); });
+    enterGuard(inp);
+  });
+  if(typed) show(joined());
 }
 function letterBoxes(text){
   return `<span style="letter-spacing:6px">${esc(text)}</span>`;
@@ -444,8 +476,6 @@ function renderItem(it){
       fb.className="fb note"; fb.textContent="تم حفظ إجابتك — هتشوف التصحيح في مراجعة الإجابات المكتوبة بعد التسليم.";
     }
   };
-  const enterGuard = (inp)=>{ inp.addEventListener("keydown", e=>{ if(e.key==="Enter"){ e.preventDefault(); } }); };
-
   /* --- استمع واكتب الصوت الناقص --- */
   if(it.sec==="listen"){
     box.innerHTML = `
@@ -453,18 +483,8 @@ function renderItem(it){
       <span class="hint">استمع للكلمات الأربع واكتب الحروف الناقصة</span></div>
       <div class="pic"><img src="${esc(d.img)}" alt=""></div>
       <div class="gap">${gapHTML(d.q)}</div>`;
-    const inp = $(".gapin", box);
-    if(saved!=null) inp.value = saved;
-    const need = (String(d.q).match(/_+/)||["_"])[0].length;
-    const chk = ()=>{ if(inp.value.trim()) answerNote(isRight(S.ex, it, inp.value)); };
-    inp.addEventListener("input", ()=>{
-      S.ans[it.key]=inp.value;
-      if(inp.value.replace(/[^a-zA-Z]/g,"").length >= need) chk();
-    });
-    enterGuard(inp);
+    bindGaps(box, it, saved, v=>answerNote(isRight(S.ex, it, v)));
     $("#play", box).addEventListener("click", ()=>{ playAudio(S.ex.audio); });
-    inp.addEventListener("blur", chk);
-    if(saved!=null && String(saved).trim()) chk();
   }
 
   /* --- اقرأ وصل بالصورة --- */
@@ -587,16 +607,7 @@ function renderItem(it){
     box.innerHTML = `
       <div class="hint">اكتب الحرف أو الحروف الناقصة</div>
       <div class="gap">${gapHTML(d.q)}</div>`;
-    const inp = $(".gapin", box);
-    if(saved!=null) inp.value=saved;
-    const need2 = (String(d.q).match(/_+/)||["_"])[0].length;
-    inp.addEventListener("input", ()=>{
-      S.ans[it.key]=inp.value;
-      if(inp.value.replace(/[^a-zA-Z]/g,"").length >= need2) answerNote(isRight(S.ex, it, inp.value));
-    });
-    enterGuard(inp);
-    inp.addEventListener("blur", ()=>{ if(inp.value.trim()) answerNote(isRight(S.ex, it, inp.value)); });
-    if(saved!=null && String(saved).trim()) answerNote(isRight(S.ex, it, saved));
+    bindGaps(box, it, saved, v=>answerNote(isRight(S.ex, it, v)));
     writtenNote();
   }
 
@@ -609,7 +620,7 @@ function renderItem(it){
     const inp = $("#cpin", box);
     if(saved!=null) inp.value=saved;
     inp.addEventListener("input", ()=>{ S.ans[it.key]=inp.value; });
-    enterGuard(inp);
+    inp.addEventListener("keydown", e=>{ if(e.key==="Enter"){ e.preventDefault(); } });
     inp.addEventListener("blur", writtenNote);
     writtenNote();
   }
